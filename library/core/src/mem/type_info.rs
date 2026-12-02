@@ -62,9 +62,39 @@ impl fmt::Display for IncorrectSetterForVariant {
     }
 }
 
+// This is different then the representation used by the compiler. We want to be more flexible so
+// additional niches or changes to how tagging works can be made without this API needing to change.
+//
+// This will be made public later as part of the goal: extended-reflection-for-code-analysis.
+//
+// FIXME(yara): should we store bit offset for max future compatibility?
+//
+/// This contains the information needed to encode _one_ variant of an ADT. Each variant has its
+/// own Tagger.
+///
+/// An ADT is in this variant if `to_write` can be read at `offset`.
+#[lang = "Tagger"]
+#[unstable(feature = "type_info", issue = "146922")]
+#[derive(Debug)]
+pub struct Tagger {
+    offset: usize,
+    to_write: usize,
+}
+
+#[rustc_comptime]
+fn hi(type_id: TypeId) -> &'static [Tagger] {
+    let mut table = Vec::new();
+    let mut variant = 0;
+    while variant < type_id.variants() {
+        table.push(intrinsics::reflection::type_id_variant_tagger(type_id, variant));
+        variant += 1
+    }
+    table.const_make_global()
+}
+
 #[lang = "variant_setter"]
-unsafe fn variant_setter<T>(
-    val: *const (),
+unsafe fn variant_setter<T: 'static>(
+    val: *mut (),
     variant: VariantId,
 ) -> Result<(), IncorrectSetterForVariant> {
     let base = const { of::<T>() };
@@ -72,9 +102,34 @@ unsafe fn variant_setter<T>(
         return Err(IncorrectSetterForVariant { type_setter_is_for: type_name::<T>() });
     }
 
-    let place = val.cast::<T>();
-    // rest of the compiler work with variantIdx (usize) so this cast is fine
-    core::intrinsics::mir::SetDiscriminant(place, variant.variant as u32);
+    let tagger_table: &[Tagger] = const {
+        let type_id = TypeId::of::<T>();
+        hi(type_id)
+    };
+
+    const fn size_of_largest_tag(tags: &[Tagger]) -> usize {
+        let mut largest = 0;
+        let mut i = 0;
+        while i < tags.len() {
+            largest = tags[i].to_write;
+            i += 1;
+        }
+
+        (largest.count_ones() / 8) as usize
+    }
+
+    let Tagger { offset, to_write } = tagger_table[variant.variant];
+    unsafe {
+        match size_of_largest_tag(&tagger_table) {
+            1 => val.byte_offset(offset as isize).cast::<u8>().write(to_write as u8),
+            2 => val.byte_offset(offset as isize).cast::<u16>().write(to_write as u16),
+            4 => val.byte_offset(offset as isize).cast::<u32>().write(to_write as u32),
+            8 => val.byte_offset(offset as isize).cast::<u64>().write(to_write as u64),
+            16 => val.byte_offset(offset as isize).cast::<u128>().write(to_write as u128),
+            _ => unreachable!("A tag larger then u128 makes no sense"),
+        }
+    }
+
     Ok(())
 }
 
@@ -1058,6 +1113,15 @@ impl TypeId {
     /// assert_eq!(kitty, Kitty::Sleepy { uptime: 42 });
     ///
     /// # Ok::<(), IncorrectSetterForVariant>(())
+    /// ```
+    ///
+    /// Complex types with niches
+    /// ```
+    /// // TODO(Yara) add an example that has something like Enum<AnotherEnum<AnotherEnum> and shows
+    /// // how to set an inner value in that structure.
+    ///
+    /// // also note in the docs that this is never an issue because the inner thing can be &mut
+    /// // anyway
     /// ```
     ///
     #[unstable(feature = "type_info", issue = "146922")]

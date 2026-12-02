@@ -497,6 +497,7 @@ language_item_table! {
     VariantGetter,           sym::variant_getter,      variant_getter,             Target::Fn,             GenericRequirement::Exact(1);
     VariantSetter,           sym::variant_setter,      variant_setter,             Target::Fn,             GenericRequirement::Exact(1);
     IncorrectSetterForVariant,  sym::IncorrectSetterForVariant, incorrect_setter_for_variant,  Target::Struct,         GenericRequirement::None;
+    Tagger,                  sym::Tagger,              tagger,                     Target::Struct,         GenericRequirement::None;
 }
 
 /// The requirement imposed on the generics of a lang item

@@ -242,6 +242,12 @@ impl<'tcx> InterpCx<'tcx, CompileTimeMachine<'tcx>> {
                 self.write_pointer(fn_ptr, dest)?;
             }
 
+            sym::type_id_variant_tagger => {
+                let ty = self.read_type_id(&args[0])?;
+                let variant_idx = self.read_target_usize(&args[1])? as usize;
+                self.write_variant_tagger(ty, variant_idx, dest)?;
+            }
+
             sym::type_id_variant_lookup_table => {
                 let ty = instance.args.first().expect("has one generic").expect_ty();
                 self.write_slice_of_discriminant(dest, ty)?;
@@ -546,5 +552,58 @@ impl<'tcx> InterpCx<'tcx, CompileTimeMachine<'tcx>> {
 
         self.return_to_block(target)?;
         interp_ok(true)
+    }
+
+    pub(crate) fn write_variant_tagger(
+        &mut self,
+        ty: Ty<'tcx>,
+        variant_idx: usize,
+        dest: &PlaceTy<'tcx>,
+    ) -> InterpResult<'tcx> {
+        let layout = self.layout_of(ty).unwrap();
+        let mut do_write = |offset, to_write| {
+            // let tagger = self.tcx.require_lang_item(LangItem::Tagger, self.tcx.span);
+            let offset_dest = self.project_field(dest, FieldIdx::ZERO)?;
+            self.write_immediate(
+                Immediate::Scalar(Scalar::from_target_usize(offset, &self.tcx)),
+                &offset_dest,
+            )?;
+            let to_write_dest = self.project_field(dest, FieldIdx::ONE)?;
+            self.write_immediate(
+                Immediate::Scalar(Scalar::from_target_usize(to_write, &self.tcx)),
+                &to_write_dest,
+            )?;
+            interp_ok(())
+        };
+
+        let variant_idx = if let ty::Adt(def, _) = ty.kind() {
+            if variant_idx >= def.variants().len() {
+                throw_ub!(BoundsCheckFailed {
+                    len: def.variants().len() as u64,
+                    index: variant_idx as u64
+                });
+            }
+            VariantIdx::from_usize(variant_idx)
+        } else {
+            span_bug!(self.cur_span(), "expected enum type, got {ty}")
+        };
+
+        let rustc_abi::Variants::Multiple { tag_encoding, tag_field, .. } = layout.variants else {
+            return do_write(0, 0);
+        };
+
+        match tag_encoding {
+            rustc_abi::TagEncoding::Direct => do_write(0, 0),
+            rustc_abi::TagEncoding::Niche { untagged_variant, niche_variants, niche_start } => {
+                if variant_idx == untagged_variant {
+                    do_write(0, 0)
+                } else {
+                    let to_write = (variant_idx.index() - niche_variants.start.index()) as u128;
+                    let to_write = to_write.wrapping_add(niche_start);
+                    let offset = layout.fields.offset(tag_field.index()).bytes();
+                    do_write(offset as u64, to_write as u64)
+                }
+            }
+        }
     }
 }

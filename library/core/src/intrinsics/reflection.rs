@@ -4,7 +4,7 @@
 //! entry point to all compile time reflection.
 
 use crate::marker::DiscriminantKind;
-use crate::mem::type_info::{IncorrectSetterForVariant, VariantId};
+use crate::mem::type_info::{IncorrectSetterForVariant, VariantId, Tagger};
 use crate::ptr;
 
 /// Gets an identifier which is globally unique to the specified type. This
@@ -308,7 +308,9 @@ pub fn type_id_variant_getter(_type_id: crate::any::TypeId) -> unsafe fn(*const 
 #[rustc_intrinsic]
 #[unstable(feature = "core_intrinsics", issue = "none")]
 #[rustc_comptime]
-pub fn type_id_variant_setter(_type_id: crate::any::TypeId) -> unsafe fn(*const (), VariantId) -> Result<(), IncorrectSetterForVariant>;
+pub fn type_id_variant_setter(
+    _type_id: crate::any::TypeId,
+) -> unsafe fn(*const (), VariantId) -> Result<(), IncorrectSetterForVariant>;
 
 /// **Please do not use this intrinsic directly.**
 ///
@@ -321,3 +323,8 @@ pub fn type_id_variant_setter(_type_id: crate::any::TypeId) -> unsafe fn(*const 
 #[unstable(feature = "core_intrinsics", issue = "none")]
 #[rustc_comptime]
 pub fn type_id_variant_lookup_table<T>() -> &'static [<T as DiscriminantKind>::Discriminant];
+
+#[rustc_intrinsic]
+#[unstable(feature = "core_intrinsics", issue = "none")]
+#[rustc_comptime]
+pub fn type_id_variant_tagger(_type_id: crate::any::TypeId, variant: usize) -> Tagger;

@@ -4,7 +4,7 @@ use rustc_attr_ir::lang_items::LangItem;
 use rustc_errors::DiagMessage;
 use rustc_hir as hir;
 use rustc_middle::traits::{ObligationCause, ObligationCauseCode};
-use rustc_middle::ty::inherent::Ty as _;
+use rustc_middle::ty::inherent::Ty as _; // FIXME(yara): ask Jana for help
 use rustc_middle::ty::{self, Const, Ty, TyCtxt};
 use rustc_span::def_id::LocalDefId;
 use rustc_span::{Span, Symbol, kw, sym};
@@ -183,6 +183,7 @@ fn intrinsic_operation_unsafety(tcx: TyCtxt<'_>, intrinsic_id: LocalDefId) -> hi
         | sym::type_id_variant_name
         | sym::type_id_variant_non_exhaustive
         | sym::type_id_variant_reflected_attrs
+        | sym::type_id_variant_tagger
         | sym::type_id_variants
         | sym::type_id_vtable
         | sym::type_name
@@ -357,8 +358,10 @@ pub(crate) fn check_intrinsic_type(
         sym::type_id_variant_setter => {
             let variant_id =
                 tcx.type_of(tcx.lang_items().variant_id().unwrap()).no_bound_vars().unwrap();
-            let error_ty =
-                tcx.type_of(tcx.lang_items().incorrect_setter_for_variant().unwrap()).no_bound_vars().unwrap();
+            let error_ty = tcx
+                .type_of(tcx.lang_items().incorrect_setter_for_variant().unwrap())
+                .no_bound_vars()
+                .unwrap();
 
             let result = tcx.require_lang_item(LangItem::Result, span);
             let result_adt_ref = tcx.adt_def(result);
@@ -366,8 +369,18 @@ pub(crate) fn check_intrinsic_type(
             let result_ty = Ty::new_adt(tcx, result_adt_ref, result_generics);
 
             let unit_ptr = Ty::new_ptr(tcx, tcx.types.unit, ty::Mutability::Not);
-            let fn_ty = ty::Binder::dummy(tcx.mk_fn_sig_unsafe_rust_abi([unit_ptr, variant_id], result_ty));
+            let fn_ty =
+                ty::Binder::dummy(tcx.mk_fn_sig_unsafe_rust_abi([unit_ptr, variant_id], result_ty));
             (0, 0, vec![type_id_ty()], Ty::new_fn_ptr(tcx, fn_ty))
+        }
+        sym::type_id_variant_tagger => {
+            let tagger = tcx.require_lang_item(LangItem::Tagger, span);
+            (
+                0,
+                0,
+                vec![type_id_ty(), tcx.types.usize],
+                Ty::new_adt(tcx, tcx.adt_def(tagger), ty::GenericArgs::empty()),
+            )
         }
         sym::type_id_variant_lookup_table => {
             let assoc_items = tcx
