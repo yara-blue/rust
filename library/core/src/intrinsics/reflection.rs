@@ -4,7 +4,7 @@
 //! entry point to all compile time reflection.
 
 use crate::marker::DiscriminantKind;
-use crate::mem::type_info::VariantId;
+use crate::mem::type_info::{IncorrectSetterForVariant, VariantId};
 use crate::ptr;
 
 /// Gets an identifier which is globally unique to the specified type. This
@@ -297,6 +297,18 @@ pub fn type_id_get_impl_const(
 #[unstable(feature = "core_intrinsics", issue = "none")]
 #[rustc_comptime]
 pub fn type_id_variant_getter(_type_id: crate::any::TypeId) -> unsafe fn(*const ()) -> VariantId;
+
+/// Returns a function pointer used to set the variant of an enum at runtime.
+///
+/// # Safety
+/// See [`core::any::TypeId::variant_setter`].
+///
+/// # Note
+/// The more user-friendly version of this intrinsic is [`core::any::TypeId::variant_setter`]
+#[rustc_intrinsic]
+#[unstable(feature = "core_intrinsics", issue = "none")]
+#[rustc_comptime]
+pub fn type_id_variant_setter(_type_id: crate::any::TypeId) -> unsafe fn(*const (), VariantId) -> Result<(), IncorrectSetterForVariant>;
 
 /// **Please do not use this intrinsic directly.**
 ///

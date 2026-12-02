@@ -226,6 +226,22 @@ impl<'tcx> InterpCx<'tcx, CompileTimeMachine<'tcx>> {
                 self.write_pointer(fn_ptr, dest)?;
             }
 
+            sym::type_id_variant_setter => {
+                let ty = self.read_type_id(&args[0])?;
+                let setter_def_id =
+                    self.tcx().require_lang_item(LangItem::VariantSetter, rustc_span::DUMMY_SP);
+                let generic_arg = self.tcx().mk_args(&[ty.into()]);
+                let instance = Instance::expect_resolve(
+                    self.tcx(),
+                    self.typing_env(),
+                    setter_def_id,
+                    generic_arg,
+                    rustc_span::DUMMY_SP,
+                );
+                let fn_ptr = self.fn_ptr(FnVal::Instance(instance));
+                self.write_pointer(fn_ptr, dest)?;
+            }
+
             sym::type_id_variant_lookup_table => {
                 let ty = instance.args.first().expect("has one generic").expect_ty();
                 self.write_slice_of_discriminant(dest, ty)?;

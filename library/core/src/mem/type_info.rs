@@ -1,7 +1,7 @@
 //! MVP for exposing compile-time information about types in a
 //! runtime or const-eval processable way.
 
-use crate::any::TypeId;
+use crate::any::{TypeId, type_name};
 use crate::marker::{DiscriminantKind, PointeeSized};
 use crate::mem::Discriminant;
 use crate::ptr::DynMetadata;
@@ -38,6 +38,44 @@ where
         .position(|d| Discriminant(*d) == discriminant)
         .expect("table contains all possible discriminants");
     VariantId { base: const { of::<T>() }, variant }
+}
+
+/// This error is returned by the variant setter when it is passed a [`VariantId`]
+/// for a different type then the setter was made for.
+///
+/// See [`TypeId::variant_setter`] for details.
+#[lang = "IncorrectSetterForVariant"]
+#[unstable(feature = "type_info", issue = "146922")]
+#[derive(Debug)]
+pub struct IncorrectSetterForVariant {
+    type_setter_is_for: &'static str,
+}
+
+impl crate::error::Error for IncorrectSetterForVariant {}
+impl fmt::Display for IncorrectSetterForVariant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "This can only set the variant for `{}`, the provided VariantId is for another type.",
+            self.type_setter_is_for
+        )
+    }
+}
+
+#[lang = "variant_setter"]
+unsafe fn variant_setter<T>(
+    val: *const (),
+    variant: VariantId,
+) -> Result<(), IncorrectSetterForVariant> {
+    let base = const { of::<T>() };
+    if base != variant.base {
+        return Err(IncorrectSetterForVariant { type_setter_is_for: type_name::<T>() });
+    }
+
+    let place = val.cast::<T>();
+    // rest of the compiler work with variantIdx (usize) so this cast is fine
+    core::intrinsics::mir::SetDiscriminant(place, variant.variant as u32);
+    Ok(())
 }
 
 /// Compile-time type information.
@@ -888,6 +926,8 @@ impl TypeId {
     /// We recommend checking the [`VariantId`] you get from the returned function corresponds to
     /// the type you expect by checking its `TypeId`.
     ///
+    /// If you wish to instead set an enum to some variant use this functions counterpart [`variant_setter`].
+    ///
     /// # Safety
     ///
     /// While calling this function is completely safe the returned function pointer
@@ -945,6 +985,88 @@ impl TypeId {
     #[rustc_comptime]
     pub fn variant_getter(self) -> unsafe fn(*const ()) -> VariantId {
         intrinsics::reflection::type_id_variant_getter(self)
+    }
+
+    /// When called on a `TypeId` representing some enum `T` this returns a function pointer
+    /// which can be used to set the active variant of an instance of `T` at runtime.
+    ///
+    /// When given a `TypeId` for something which does not represent an enum the returned
+    /// function can still be called but it will do nothing
+    /// [`TypeId::variant(0)`](TypeId::variant).
+    ///
+    /// # Errors
+    ///
+    /// This function never returns an error, the function _returned_ by this however _is_ fallible. It
+    /// returns the error [`IncorrectSetterForVariant`] when the [`VariantId`] passed in and the function
+    /// where not created from identical `TypeId`s.
+    ///
+    /// # Safety
+    ///
+    /// While calling this function is completely safe the returned function pointer
+    /// must only be provided a pointer which may be converted to a reference to `T`.
+    /// See [pointer-to-reference-conversion](https://doc.rust-lang.org/stable/std/ptr/index.html#pointer-to-reference-conversion) for the requirements. Providing the returned function with anything
+    /// else is undefined behavior.
+    ///
+    /// Additionally you must initialize all the fields of the new variant if there are any or you
+    /// will get undefined behavior.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #![feature(const_trait_impl)]
+    /// # #![feature(const_cmp)]
+    /// # #![feature(type_info)]
+    /// # use std::mem::type_info::IncorrectSetterForVariant;
+    /// use std::any::TypeId;
+    ///
+    /// #[derive(Debug, Eq, PartialEq)]
+    /// enum Kitty {
+    ///     Sleepy {
+    ///         uptime: u8 ,
+    ///     },
+    ///     Playful,
+    ///     Cuddly,
+    /// }
+    ///
+    /// let variant_setter = const { TypeId::of::<Kitty>().variant_setter() };
+    ///
+    /// let mut kitty = Kitty::Playful;
+    /// // Normally when using the setter you are manually offsetting pointers and you have no type.
+    /// // We'll pretend here for brevity.
+    /// let kitty_ptr = &mut kitty as *mut Kitty;
+    /// let kitty_ptr = kitty_ptr.cast::<()>();
+    ///
+    /// let (variant, field_offset) = const {
+    ///     let kitty = TypeId::of::<Kitty>();
+    ///     let mut i = 0;
+    ///     while i < kitty.variants() {
+    ///         if kitty.variant(i).name() == "Sleepy" {
+    ///             break;
+    ///         }
+    ///         i += 1;
+    ///     }
+    ///     // We know Kitty::Sleepy has only one field
+    ///     (kitty.variant(i), kitty.field(i, 0).offset())
+    /// };
+    ///
+    /// unsafe {
+    ///     variant_setter(kitty_ptr, variant)?;
+    ///     let mut field = kitty_ptr.byte_offset(field_offset as isize).cast::<u8>();
+    ///     *field = 42;
+    /// }
+    ///
+    /// assert_eq!(kitty, Kitty::Sleepy { uptime: 42 });
+    ///
+    /// # Ok::<(), IncorrectSetterForVariant>(())
+    /// ```
+    ///
+    #[unstable(feature = "type_info", issue = "146922")]
+    #[rustc_const_unstable(feature = "type_info", issue = "146922")]
+    #[rustc_comptime]
+    pub fn variant_setter(
+        self,
+    ) -> unsafe fn(*const (), VariantId) -> Result<(), IncorrectSetterForVariant> {
+        intrinsics::reflection::type_id_variant_setter(self)
     }
 }
 

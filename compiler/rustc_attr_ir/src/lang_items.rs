@@ -421,6 +421,7 @@ language_item_table! {
     OptionSome,              sym::Some,                option_some_variant,        Target::Variant,        GenericRequirement::None;
     OptionNone,              sym::None,                option_none_variant,        Target::Variant,        GenericRequirement::None;
 
+    Result,                  sym::Result,              result_type,                Target::Enum,           GenericRequirement::None;
     ResultOk,                sym::Ok,                  result_ok_variant,          Target::Variant,        GenericRequirement::None;
     ResultErr,               sym::Err,                 result_err_variant,         Target::Variant,        GenericRequirement::None;
 
@@ -494,6 +495,8 @@ language_item_table! {
     DynTrait,                sym::DynTrait,            dyn_trait,                  Target::Struct,         GenericRequirement::None;
     VariantId,               sym::VariantId,           variant_id,                 Target::Struct,         GenericRequirement::None;
     VariantGetter,           sym::variant_getter,      variant_getter,             Target::Fn,             GenericRequirement::Exact(1);
+    VariantSetter,           sym::variant_setter,      variant_setter,             Target::Fn,             GenericRequirement::Exact(1);
+    IncorrectSetterForVariant,  sym::IncorrectSetterForVariant, incorrect_setter_for_variant,  Target::Struct,         GenericRequirement::None;
 }
 
 /// The requirement imposed on the generics of a lang item

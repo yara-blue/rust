@@ -4,6 +4,7 @@ use rustc_attr_ir::lang_items::LangItem;
 use rustc_errors::DiagMessage;
 use rustc_hir as hir;
 use rustc_middle::traits::{ObligationCause, ObligationCauseCode};
+use rustc_middle::ty::inherent::Ty as _;
 use rustc_middle::ty::{self, Const, Ty, TyCtxt};
 use rustc_span::def_id::LocalDefId;
 use rustc_span::{Span, Symbol, kw, sym};
@@ -177,6 +178,7 @@ fn intrinsic_operation_unsafety(tcx: TyCtxt<'_>, intrinsic_id: LocalDefId) -> hi
         | sym::type_id_type_of
         | sym::type_id_variant_docs
         | sym::type_id_variant_getter
+        | sym::type_id_variant_setter
         | sym::type_id_variant_lookup_table
         | sym::type_id_variant_name
         | sym::type_id_variant_non_exhaustive
@@ -350,6 +352,21 @@ pub(crate) fn check_intrinsic_type(
                 tcx.type_of(tcx.lang_items().variant_id().unwrap()).no_bound_vars().unwrap();
             let unit_ptr = Ty::new_ptr(tcx, tcx.types.unit, ty::Mutability::Not);
             let fn_ty = ty::Binder::dummy(tcx.mk_fn_sig_unsafe_rust_abi([unit_ptr], variant_id));
+            (0, 0, vec![type_id_ty()], Ty::new_fn_ptr(tcx, fn_ty))
+        }
+        sym::type_id_variant_setter => {
+            let variant_id =
+                tcx.type_of(tcx.lang_items().variant_id().unwrap()).no_bound_vars().unwrap();
+            let error_ty =
+                tcx.type_of(tcx.lang_items().incorrect_setter_for_variant().unwrap()).no_bound_vars().unwrap();
+
+            let result = tcx.require_lang_item(LangItem::Result, span);
+            let result_adt_ref = tcx.adt_def(result);
+            let result_generics = tcx.mk_args(&[Ty::new_unit(tcx).into(), error_ty.into()]);
+            let result_ty = Ty::new_adt(tcx, result_adt_ref, result_generics);
+
+            let unit_ptr = Ty::new_ptr(tcx, tcx.types.unit, ty::Mutability::Not);
+            let fn_ty = ty::Binder::dummy(tcx.mk_fn_sig_unsafe_rust_abi([unit_ptr, variant_id], result_ty));
             (0, 0, vec![type_id_ty()], Ty::new_fn_ptr(tcx, fn_ty))
         }
         sym::type_id_variant_lookup_table => {
